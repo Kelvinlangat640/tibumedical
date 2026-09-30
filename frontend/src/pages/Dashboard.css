@@ -1,0 +1,133 @@
+/* ==========================================================================
+   1. MAIN TOOLBAR & WRAPPER STYLES
+   ========================================================================== */
+.hms-app-wrapper {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.hms-role-toolbar {
+  background-color: var(--color-dark-slate);
+  color: var(--color-white);
+  padding: 12px 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.15);
+  z-index: 10;
+}
+
+.hms-app-title {
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+
+.hms-role-selector-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.hms-role-label {
+  font-size: 0.9rem;
+  opacity: 0.9;
+}
+
+.hms-role-select {
+  padding: 6px 14px;
+  border-radius: 6px;
+  border: 1px solid #455A64;
+  background-color: var(--color-white);
+  color: var(--color-dark-slate);
+  font-weight: 600;
+  font-size: 0.9rem;
+  cursor: pointer;
+  outline: none;
+}
+
+/* ==========================================================================
+   2. RECEPTIONIST MODULE STYLES
+   ========================================================================== */
+.receptionist-form-card {
+  max-width: 640px;
+}
+
+.receptionist-actions-row {
+  display: flex;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+/* ==========================================================================
+   3. NURSE MODULE STYLES
+   ========================================================================== */
+.nurse-vitals-card {
+  max-width: 680px;
+}
+
+.nurse-vitals-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.nurse-no-selection {
+  color: var(--color-dark-slate);
+  opacity: 0.8;
+  margin: 0;
+}
+
+/* ==========================================================================
+   4. DOCTOR MODULE STYLES
+   ========================================================================== */
+.doctor-workspace-grid {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  gap: 24px;
+}
+
+.doctor-vitals-item {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 0;
+  border-bottom: 1px dashed #E2E8F0;
+  font-size: 0.95rem;
+}
+
+.doctor-urgent-dot {
+  color: var(--color-amber);
+  margin-left: 4px;
+}
+
+.doctor-actions-row {
+  display: flex;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+/* ==========================================================================
+   5. LAB TECH MODULE STYLES
+   ========================================================================== */
+.lab-process-card {
+  max-width: 680px;
+}
+
+.lab-patient-meta {
+  background-color: #F8FAFC;
+  padding: 12px 16px;
+  border-radius: 6px;
+  margin-bottom: 20px;
+  font-size: 0.95rem;
+}
+
+.lab-patient-meta p {
+  margin: 4px 0;
+}
+
+.lab-actions-row {
+  display: flex;
+  gap: 12px;
+  margin-top: 16px;
+}
