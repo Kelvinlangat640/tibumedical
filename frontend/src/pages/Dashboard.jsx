@@ -7,6 +7,11 @@ import ReceptionistDashboard from './ReceptionistDashboard';
 import NurseDashboard from './NurseDashboard';
 import DoctorDashboard from './DoctorDashboard';
 import LabTechDashboard from './LabTechDashboard';
+import PharmacyManagement from './PharmacyManagement';
+import CashierAccountant from './CashierAccountant';
+import PatientPortal from './PatientPortal';
+import HospitalAdministrator from './HospitalAdministrator';
+import SuperAdmin from './SuperAdmin';
 
 const Dashboard = () => {
   const { user, logout } = useContext(AuthContext);
@@ -14,13 +19,10 @@ const Dashboard = () => {
   const renderRoleSection = () => {
     switch (user?.role) {
       case 'Super Admin':
+        return <SuperAdmin />;
+
       case 'Hospital Administrator':
-        return (
-          <div className="hms-card">
-            <h2 className="hms-card-header">System Administration & Overview</h2>
-            <p>Manage users, departments, and overall hospital system configurations.</p>
-          </div>
-        );
+        return <HospitalAdministrator />;
 
       case 'Receptionist':
         return <ReceptionistDashboard />;
@@ -37,34 +39,19 @@ const Dashboard = () => {
         return <LabTechDashboard />;
 
       case 'Pharmacist':
-        return (
-          <div className="hms-card">
-            <h2 className="hms-card-header">Pharmacy Management</h2>
-            <p>Prescription fulfillments and inventory management.</p>
-          </div>
-        );
+        return <PharmacyManagement />;
 
       case 'Cashier/Accountant':
-        return (
-          <div className="hms-card">
-            <h2 className="hms-card-header">Billing & Payments</h2>
-            <p>Invoicing, payment processing, and receipts management.</p>
-          </div>
-        );
+        return <CashierAccountant />;
 
       case 'Patient':
-        return (
-          <div className="hms-card">
-            <h2 className="hms-card-header">Patient Portal</h2>
-            <p>View medical records, appointments, and invoices.</p>
-          </div>
-        );
+        return <PatientPortal />;
 
       default:
         return (
-          <div className="hms-card">
+          <div className="hms-card" style={{ margin: '28px' }}>
             <h2 className="hms-card-header">Unauthorized Role View</h2>
-            <p>Your current user role is not authorized or recognized by the system.</p>
+            <p>Your current user role ({user?.role || 'None'}) is not authorized or recognized by the system.</p>
           </div>
         );
     }
