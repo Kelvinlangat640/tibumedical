@@ -1,23 +1,60 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import './Dashboard.css';
 
 const LabTechDashboard = () => {
-  const [labOrders, setLabOrders] = useState([
-    { id: 'L801', patientId: 'P1001', patientName: 'John Doe', testRequested: 'Full Blood Count', status: 'Pending' },
-    { id: 'L802', patientId: 'P1003', patientName: 'Alice Smith', testRequested: 'Urinalysis', status: 'Pending' }
-  ]);
-
+  const [labOrders, setLabOrders] = useState([]);
   const [activeTest, setActiveTest] = useState(null);
   const [testResult, setTestResult] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleResultSubmit = (e) => {
+  // Fetch pending lab requests from Backend Server API (/api/labtech/tests)
+  const fetchLabOrders = async () => {
+    try {
+      const res = await fetch('http://localhost:8000/api/labtech/tests');
+      const data = await res.json();
+      if (Array.isArray(data)) {
+        setLabOrders(data);
+      }
+    } catch (err) {
+      console.error('Error fetching lab tests:', err);
+    }
+  };
+
+  useEffect(() => {
+    fetchLabOrders();
+    const interval = setInterval(fetchLabOrders, 3000); // Poll lab requests every 3 seconds
+    return () => clearInterval(interval);
+  }, []);
+
+  const handleResultSubmit = async (e) => {
     e.preventDefault();
-    setLabOrders(labOrders.map(order => 
-      order.id === activeTest.id ? { ...order, status: 'Completed', result: testResult } : order
-    ));
-    alert(`Laboratory test results for ${activeTest.patientName} submitted!`);
-    setActiveTest(null);
-    setTestResult('');
+    if (!activeTest) return;
+
+    setSubmitting(true);
+    try {
+      const res = await fetch(`http://localhost:8000/api/labtech/results/${activeTest.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          results: testResult,
+          lab_tech_id: 1
+        })
+      });
+
+      if (res.ok) {
+        alert(`Laboratory test results for ${activeTest.first_name} ${activeTest.last_name} submitted successfully! Returned to Doctor queue.`);
+        setActiveTest(null);
+        setTestResult('');
+        fetchLabOrders();
+      } else {
+        const errData = await res.json();
+        alert(`Failed to save results: ${errData.error}`);
+      }
+    } catch (err) {
+      alert(`Network error: ${err.message}`);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -29,12 +66,15 @@ const LabTechDashboard = () => {
           <button 
             key={order.id}
             className={`hms-nav-item ${activeTest?.id === order.id ? 'active' : ''}`}
-            onClick={() => { setActiveTest(order); setTestResult(order.result || ''); }}
+            onClick={() => { setActiveTest(order); setTestResult(order.results || ''); }}
           >
-            <span>{order.testRequested}</span>
-            <small>#{order.patientId}</small>
+            <span>{order.test_name}</span>
+            <small>#P-{order.patient_id}</small>
           </button>
         ))}
+        {labOrders.length === 0 && (
+          <div className="hms-nav-item" style={{ opacity: 0.6 }}>No pending requests</div>
+        )}
       </aside>
 
       <main className="hms-main-content">
@@ -45,12 +85,12 @@ const LabTechDashboard = () => {
 
         {activeTest ? (
           <div className="hms-card lab-process-card">
-            <h2 className="hms-card-header">Test Order processing: {activeTest.testRequested}</h2>
+            <h2 className="hms-card-header">Test Order Processing: {activeTest.test_name}</h2>
             
             <div className="lab-patient-meta">
-              <p><strong>Patient Name:</strong> {activeTest.patientName}</p>
-              <p><strong>Patient ID:</strong> {activeTest.patientId}</p>
-              <p><strong>Order ID:</strong> {activeTest.id}</p>
+              <p><strong>Patient Name:</strong> {activeTest.first_name} {activeTest.last_name}</p>
+              <p><strong>Patient ID:</strong> #P-{activeTest.patient_id}</p>
+              <p><strong>Order ID:</strong> #{activeTest.id}</p>
             </div>
 
             <form onSubmit={handleResultSubmit}>
@@ -68,8 +108,8 @@ const LabTechDashboard = () => {
               </div>
 
               <div className="lab-actions-row">
-                <button type="submit" className="hms-btn hms-btn-teal">
-                  Submit Final Test Results
+                <button type="submit" className="hms-btn hms-btn-teal" disabled={submitting}>
+                  {submitting ? 'Submitting...' : 'Submit Final Test Results'}
                 </button>
                 <button 
                   type="button" 
@@ -99,10 +139,10 @@ const LabTechDashboard = () => {
                 <tbody>
                   {labOrders.map(order => (
                     <tr key={order.id}>
-                      <td><strong>{order.id}</strong></td>
-                      <td>{order.patientId}</td>
-                      <td>{order.patientName}</td>
-                      <td>{order.testRequested}</td>
+                      <td><strong>#{order.id}</strong></td>
+                      <td>#P-{order.patient_id}</td>
+                      <td>{order.first_name} {order.last_name}</td>
+                      <td>{order.test_name}</td>
                       <td>
                         <span className={`hms-badge ${order.status === 'Completed' ? 'hms-badge-success' : 'hms-badge-warning'}`}>
                           {order.status}
@@ -111,13 +151,20 @@ const LabTechDashboard = () => {
                       <td>
                         <button 
                           className="hms-btn hms-btn-primary" 
-                          onClick={() => { setActiveTest(order); setTestResult(order.result || ''); }}
+                          onClick={() => { setActiveTest(order); setTestResult(order.results || ''); }}
                         >
                           Process
                         </button>
                       </td>
                     </tr>
                   ))}
+                  {labOrders.length === 0 && (
+                    <tr>
+                      <td colSpan="6" style={{ textAlign: 'center', color: '#888', padding: '20px' }}>
+                        No lab test orders received from doctors yet.
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
