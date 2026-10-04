@@ -7,13 +7,17 @@ const router = express.Router();
 router.get('/invoices', async (req, res) => {
   try {
     const [rows] = await db.query(`
-      SELECT i.*, p.first_name, p.last_name 
+      SELECT 
+        i.*, 
+        COALESCE(p.first_name, 'Patient') AS first_name, 
+        COALESCE(p.last_name, CONCAT('#', i.patient_id)) AS last_name 
       FROM invoices i
-      JOIN patients p ON i.patient_id = p.id
+      LEFT JOIN patients p ON i.patient_id = p.id
       ORDER BY i.id DESC
     `);
     res.json(rows);
   } catch (err) {
+    console.error('Error fetching invoices:', err);
     res.status(500).json({ error: err.message });
   }
 });
@@ -24,10 +28,11 @@ router.put('/pay/:id', async (req, res) => {
   try {
     await db.query(
       `UPDATE invoices SET payment_status = 'Paid', payment_method = ?, cashier_id = ? WHERE id = ?`,
-      [payment_method, cashier_id, req.params.id]
+      [payment_method || 'Cash', cashier_id || 1, req.params.id]
     );
     res.json({ message: 'Payment successfully processed' });
   } catch (err) {
+    console.error('Error settling payment:', err);
     res.status(500).json({ error: err.message });
   }
 });
