@@ -50,6 +50,25 @@ router.get('/lab-results-queue', async (req, res) => {
   }
 });
 
+// Live Drug Autocomplete Search (For Doctor Prescription Field)
+router.get('/drugs/search', async (req, res) => {
+  const query = req.query.q || '';
+  try {
+    const [rows] = await db.query(
+      `SELECT id, drug_name AS name, category, stock_quantity AS stock, unit_price 
+       FROM inventory 
+       WHERE drug_name LIKE ? OR category LIKE ? 
+       ORDER BY drug_name ASC 
+       LIMIT 10`,
+      [`%${query}%`, `%${query}%`]
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error('Error searching drug inventory:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // 1. Request Lab Test Only (Without requiring Diagnosis or Prescription)
 router.post('/request-lab', async (req, res) => {
   const { appointment_id, doctor_id, symptoms, lab_tests } = req.body;
