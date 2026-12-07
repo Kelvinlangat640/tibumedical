@@ -26,6 +26,11 @@ const DoctorDashboard = () => {
   const [showSuggestions, setShowSuggestions] = useState(false);
   const searchTimeoutRef = useRef(null);
 
+  const totalPrescriptionAmount = selectedDrugs.reduce(
+    (sum, drug) => sum + (Number(drug.unit_price) || 0),
+    0
+  );
+
   // Fetch Consultation Queue and Completed Lab Results Queue
   const fetchDoctorData = async (isInitial = false) => {
     try {
@@ -183,6 +188,7 @@ const DoctorDashboard = () => {
     setSubmitting(true);
     try {
       const medicationString = selectedDrugs.map(d => `${d.name} (Dosage: ${d.dosage})`).join(', ');
+      const calculatedTotal = Number(totalPrescriptionAmount.toFixed(2));
 
       const res = await fetch('http://localhost:8000/api/doctor/consultation', {
         method: 'POST',
@@ -201,7 +207,7 @@ const DoctorDashboard = () => {
             dosage: 'As directed',
             instructions: consultation.notes || 'Take after meals'
           } : null,
-          total_fee: 1500.00
+          total_fee: calculatedTotal
         })
       });
 
@@ -430,7 +436,7 @@ const DoctorDashboard = () => {
                               color: '#fff',
                               border: 'none',
                               borderRadius: '4px',
-                           padding: '2px 6px',
+                              padding: '2px 6px',
                               cursor: 'pointer',
                               fontSize: '12px'
                             }}
@@ -453,6 +459,10 @@ const DoctorDashboard = () => {
                     value={consultation.notes}
                     onChange={(e) => setConsultation({...consultation, notes: e.target.value})}
                   />
+                </div>
+
+                <div style={{ marginBottom: '12px', fontSize: '14px', fontWeight: 'bold' }}>
+                  Total Prescription Amount: KES {totalPrescriptionAmount.toFixed(2)}
                 </div>
 
                 <div className="doctor-actions-row">

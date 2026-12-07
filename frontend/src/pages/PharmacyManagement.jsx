@@ -5,19 +5,29 @@ const PharmacyManagement = () => {
   const [activeTab, setActiveTab] = useState('prescriptions');
   const [prescriptions, setPrescriptions] = useState([]);
   const [inventory, setInventory] = useState([]);
+  const [invoices, setInvoices] = useState([]);
 
   // New drug form state for inventory
   const [newDrug, setNewDrug] = useState({ name: '', category: '', stock: '', unit_price: '' });
 
   const fetchData = async () => {
     try {
-      const rxRes = await fetch('http://localhost:8000/api/pharmacy/prescriptions');
+      const [rxRes, invRes, billRes] = await Promise.all([
+        fetch('http://localhost:8000/api/pharmacy/prescriptions'),
+        fetch('http://localhost:8000/api/pharmacy/inventory'),
+        fetch('http://localhost:8000/api/billing/invoices')
+      ]);
+
       const rxData = await rxRes.json();
       if (Array.isArray(rxData)) setPrescriptions(rxData);
 
-      const invRes = await fetch('http://localhost:8000/api/pharmacy/inventory');
       const invData = await invRes.json();
       if (Array.isArray(invData)) setInventory(invData);
+
+      if (billRes.ok) {
+        const billData = await billRes.json();
+        if (Array.isArray(billData)) setInvoices(billData);
+      }
     } catch (err) {
       console.error('Error fetching pharmacy data:', err);
     }
@@ -29,17 +39,51 @@ const PharmacyManagement = () => {
     return () => clearInterval(interval);
   }, []);
 
-  const handleDispense = async (id) => {
+  const getInvoiceStatusForRx = (rx) => {
+    if (rx.payment_status) return rx.payment_status;
+    const matchedBill = invoices.find(
+      (b) => rx.consultation_id && b.consultation_id === rx.consultation_id
+    );
+    return matchedBill ? matchedBill.payment_status : 'Unpaid';
+  };
+
+  const handleDispense = async (rx) => {
+    const id = typeof rx === 'object' ? rx.id : rx;
+    const invoiceStatus = typeof rx === 'object' ? getInvoiceStatusForRx(rx) : 'Unpaid';
+
+    if (invoiceStatus !== 'Paid') {
+      alert('Cannot dispense medication: The patient invoice is still Unpaid. Please settle payment at Cashier/Accounts first.');
+      return;
+    }
+
+    const medName = typeof rx === 'object' ? (rx.medication || '').toLowerCase() : '';
+    const matchedDrug = medName
+      ? inventory.find((item) => item.name && medName.includes(String(item.name).toLowerCase()))
+      : null;
+
     try {
       const res = await fetch(`http://localhost:8000/api/pharmacy/dispense/${id}`, {
-        method: 'POST'
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          drug_id: matchedDrug ? matchedDrug.id : undefined,
+          quantity: 1
+        })
       });
+
+      const text = await res.text();
+      let data = {};
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        data = { error: text || `HTTP ${res.status}` };
+      }
+
       if (res.ok) {
         alert(`Prescription ${id} successfully dispensed and inventory updated.`);
         fetchData();
       } else {
-        const errData = await res.json();
-        alert(`Failed to dispense: ${errData.error}`);
+        alert(`Failed to dispense: ${data.error || `HTTP ${res.status}`}`);
       }
     } catch (err) {
       alert(`Network error: ${err.message}`);
@@ -54,13 +98,13 @@ const PharmacyManagement = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(newDrug)
       });
+      const data = await res.json();
       if (res.ok) {
         alert('Drug added to inventory successfully!');
         setNewDrug({ name: '', category: '', stock: '', unit_price: '' });
         fetchData();
       } else {
-        const errData = await res.json();
-        alert(`Failed to add drug: ${errData.error}`);
+        alert(`Failed to add drug: ${data.error}`);
       }
     } catch (err) {
       alert(`Network error: ${err.message}`);
@@ -103,37 +147,54 @@ const PharmacyManagement = () => {
                     <th>Prescribing Doctor</th>
                     <th>Medication</th>
                     <th>Dosage & Regimen</th>
+                    <th>Payment</th>
                     <th>Status</th>
                     <th>Action</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {prescriptions.map((rx) => (
-                    <tr key={rx.id}>
-                      <td><strong>#RX-{rx.id}</strong></td>
-                      <td>{rx.patient_name || 'Patient'}</td>
-                      <td>{rx.doctor_name || 'Dr. Smith'}</td>
-                      <td>{rx.medication}</td>
-                      <td>{rx.dosage}</td>
-                      <td>
-                        <span className={`hms-badge ${rx.status === 'Dispensed' ? 'hms-badge-success' : 'hms-badge-warning'}`}>
-                          {rx.status || 'Pending'}
-                        </span>
-                      </td>
-                      <td>
-                        {rx.status === 'Pending' ? (
-                          <button className="hms-btn hms-btn-teal" onClick={() => handleDispense(rx.id)}>
-                            Dispense
-                          </button>
-                        ) : (
-                          <span className="pharmacy-dispensed-text">Completed</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                  {prescriptions.map((rx) => {
+                    const paymentStatus = getInvoiceStatusForRx(rx);
+                    const isPaid = paymentStatus === 'Paid';
+
+                    return (
+                      <tr key={rx.id}>
+                        <td><strong>#RX-{rx.id}</strong></td>
+                        <td>{rx.patient_name || 'Patient'}</td>
+                        <td>{rx.doctor_name || 'Dr. Smith'}</td>
+                        <td>{rx.medication}</td>
+                        <td>{rx.dosage}</td>
+                        <td>
+                          <span className={`hms-badge ${isPaid ? 'hms-badge-success' : 'hms-badge-danger'}`}>
+                            {paymentStatus}
+                          </span>
+                        </td>
+                        <td>
+                          <span className={`hms-badge ${rx.status === 'Dispensed' ? 'hms-badge-success' : 'hms-badge-warning'}`}>
+                            {rx.status || 'Pending'}
+                          </span>
+                        </td>
+                        <td>
+                          {rx.status === 'Pending' ? (
+                            <button
+                              className="hms-btn hms-btn-teal"
+                              disabled={!isPaid}
+                              title={!isPaid ? 'Invoice must be Paid before dispensing' : 'Dispense medication'}
+                              style={!isPaid ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
+                              onClick={() => handleDispense(rx)}
+                            >
+                              {isPaid ? 'Dispense' : 'Awaiting Payment'}
+                            </button>
+                          ) : (
+                            <span className="pharmacy-dispensed-text">Completed</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                   {prescriptions.length === 0 && (
                     <tr>
-                      <td colSpan="7" style={{ textAlign: 'center', padding: '20px', color: '#666' }}>No pending prescriptions.</td>
+                      <td colSpan="8" style={{ textAlign: 'center', padding: '20px', color: '#666' }}>No pending prescriptions.</td>
                     </tr>
                   )}
                 </tbody>
