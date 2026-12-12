@@ -27,7 +27,7 @@ router.get('/lab-results-queue', async (req, res) => {
       SELECT 
         c.id AS consultation_id, 
         c.appointment_id, 
-        COALESCE(p.id, c.appointment_id, lt.consultation_id) AS patient_id, 
+        COALESCE(p.id, a.patient_id, c.appointment_id, lt.consultation_id) AS patient_id, 
         COALESCE(p.first_name, 'Patient') AS first_name, 
         COALESCE(p.last_name, CONCAT('#', c.id)) AS last_name, 
         c.symptoms, 
@@ -41,6 +41,8 @@ router.get('/lab-results-queue', async (req, res) => {
       LEFT JOIN patients p ON a.patient_id = p.id
       LEFT JOIN vitals v ON a.id = v.appointment_id
       WHERE LOWER(lt.status) = 'completed'
+        AND COALESCE(a.status, '') != 'Completed'
+        AND COALESCE(a.triage_status, '') != 'Doctor Completed'
       ORDER BY lt.id DESC
     `);
     res.json(rows);
@@ -131,7 +133,7 @@ router.post('/consultation', async (req, res) => {
     appointment_id, 
     consultation_id, 
     doctor_id, 
-    symptoms, 
+    symptoms,
     diagnosis, 
     notes, 
     lab_tests, 
@@ -180,7 +182,7 @@ router.post('/consultation', async (req, res) => {
     // Generate Unpaid Invoice for Cashier / Billing
     await conn.query(
       `INSERT INTO invoices (patient_id, consultation_id, amount, payment_status) VALUES (?, ?, ?, 'Unpaid')`,
-      [patient_id || 1, currentConsultationId, total_fee || 1500.00]
+      [patient_id || 1, currentConsultationId, total_fee || 0]
     );
 
     // Update appointment status to Completed for Pharmacy/Cashier stage

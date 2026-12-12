@@ -3,30 +3,106 @@ import db from '../config/db.js';
 
 const router = express.Router();
 
-// Register Patient & Create Queue Appointment
-router.post('/register', async (req, res) => {
-  const { first_name, last_name, dob, gender, phone, address } = req.body;
+// Search Returning Patients by Phone Number
+router.get('/patients/search', async (req, res) => {
+  const phoneQuery = String(req.query.phone || '').trim();
+  if (!phoneQuery) {
+    return res.json([]);
+  }
+
   try {
-    const [patientResult] = await db.query(
-      `INSERT INTO patients (first_name, last_name, dob, gender, phone, address) VALUES (?, ?, ?, ?, ?, ?)`,
-      [first_name, last_name, dob || '1990-01-01', gender, phone, address || '']
+    const [rows] = await db.query(
+      `SELECT id, first_name, last_name, dob, gender, phone, address
+       FROM patients
+       WHERE phone LIKE ?
+       ORDER BY id DESC
+       LIMIT 10`,
+      [`%${phoneQuery}%`]
     );
-
-    const patientId = patientResult.insertId;
-
-    // Push into queue
-    await db.query(
-      `INSERT INTO appointments (patient_id, appointment_date, status, triage_status) VALUES (?, NOW(), 'In Queue', 'Waiting Triage')`,
-      [patientId]
-    );
-
-    res.status(201).json({ message: 'Patient registered and queued successfully', patientId });
+    res.json(rows);
   } catch (err) {
+    console.error('Error searching patients by phone:', err);
     res.status(500).json({ error: err.message });
   }
 });
 
-// Fetch Active Directory
+// Register New Patient OR Queue Returning Patient for Triage
+router.post('/register', async (req, res) => {
+  const {
+    patient_id,
+    existing_patient_id,
+    first_name,
+    last_name,
+    dob,
+    gender,
+    phone,
+    address
+  } = req.body;
+
+  const existingId = patient_id || existing_patient_id || null;
+  const formattedDob = dob || '1990-01-01';
+
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    let patientId = existingId;
+    let isReturning = false;
+
+    if (patientId) {
+      const [existingRows] = await conn.query(
+        `SELECT id FROM patients WHERE id = ?`,
+        [patientId]
+      );
+
+      if (existingRows.length > 0) {
+        isReturning = true;
+        await conn.query(
+          `UPDATE patients
+           SET first_name = ?, last_name = ?, dob = ?, gender = ?, phone = ?, address = ?
+           WHERE id = ?`,
+          [first_name, last_name, formattedDob, gender, phone, address || '', patientId]
+        );
+      } else {
+        patientId = null;
+      }
+    }
+
+    if (!patientId) {
+      const [patientResult] = await conn.query(
+        `INSERT INTO patients (first_name, last_name, dob, gender, phone, address)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [first_name, last_name, formattedDob, gender, phone, address || '']
+      );
+      patientId = patientResult.insertId;
+    }
+
+    // Push into triage queue
+    const [apptResult] = await conn.query(
+      `INSERT INTO appointments (patient_id, appointment_date, status, triage_status)
+       VALUES (?, NOW(), 'In Queue', 'Waiting Triage')`,
+      [patientId]
+    );
+
+    await conn.commit();
+    res.status(201).json({
+      message: isReturning
+        ? 'Returning patient queued for triage successfully'
+        : 'Patient registered and queued successfully',
+      patientId,
+      appointmentId: apptResult.insertId,
+      returning: isReturning
+    });
+  } catch (err) {
+    await conn.rollback();
+    console.error('Error registering/queueing patient:', err);
+    res.status(500).json({ error: err.message });
+  } finally {
+    conn.release();
+  }
+});
+
+// Fetch Active Directory (Latest Appointment Status per Patient)
 router.get('/patients', async (req, res) => {
   try {
     const [rows] = await db.query(`
@@ -42,11 +118,18 @@ router.get('/patients', async (req, res) => {
         COALESCE(a.triage_status, 'Waiting Triage') AS triage_status,
         a.status AS appointment_status
       FROM patients p 
-      LEFT JOIN appointments a ON p.id = a.patient_id 
+      LEFT JOIN appointments a ON a.id = (
+        SELECT id
+        FROM appointments
+        WHERE patient_id = p.id
+        ORDER BY id DESC
+        LIMIT 1
+      )
       ORDER BY p.id DESC
     `);
     res.json(rows);
   } catch (err) {
+    console.error('Error fetching patient directory:', err);
     res.status(500).json({ error: err.message });
   }
 });

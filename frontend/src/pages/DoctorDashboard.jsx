@@ -25,31 +25,156 @@ const DoctorDashboard = () => {
   const [drugSuggestions, setDrugSuggestions] = useState([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const searchTimeoutRef = useRef(null);
+  const isLabReturnedRef = useRef(false);
 
   const totalPrescriptionAmount = selectedDrugs.reduce(
     (sum, drug) => sum + (Number(drug.unit_price) || 0),
     0
   );
 
+  const applySelectedPatient = (patient, fromLabQueue) => {
+    isLabReturnedRef.current = fromLabQueue;
+    setSelectedPatient(patient);
+    setIsLabReturned(fromLabQueue);
+    setSelectedDrugs([]);
+    setDrugSearchInput('');
+    setDrugSuggestions([]);
+    setShowSuggestions(false);
+
+    if (!patient) {
+      setConsultation({
+        symptoms: '',
+        diagnosis: '',
+        notes: '',
+        labOrder: '',
+        labResults: ''
+      });
+      return;
+    }
+
+    if (fromLabQueue) {
+      setConsultation({
+        symptoms: patient.symptoms || '',
+        diagnosis: '',
+        notes: '',
+        labOrder: patient.test_name || '',
+        labResults: patient.lab_results || ''
+      });
+    } else {
+      setConsultation({
+        symptoms: '',
+        diagnosis: '',
+        notes: '',
+        labOrder: '',
+        labResults: ''
+      });
+    }
+  };
+
+  const selectFirstAvailable = (nextActiveQueue, nextLabQueue) => {
+    if (nextActiveQueue.length > 0) {
+      applySelectedPatient(nextActiveQueue[0], false);
+    } else if (nextLabQueue.length > 0) {
+      applySelectedPatient(nextLabQueue[0], true);
+    } else {
+      applySelectedPatient(null, false);
+    }
+  };
+
   // Fetch Consultation Queue and Completed Lab Results Queue
-  const fetchDoctorData = async (isInitial = false) => {
+  const fetchDoctorData = async (forceSelectFirst = false) => {
     try {
       const queueRes = await fetch('http://localhost:8000/api/doctor/queue');
       const queueData = await queueRes.json();
-      if (Array.isArray(queueData)) {
-        setActiveQueue(queueData);
-        // Automatically select the first patient on initial load if none is selected
-        if (isInitial && queueData.length > 0) {
-          setSelectedPatient(queueData[0]);
-          setIsLabReturned(false);
-        }
-      }
+      const nextActiveQueue = Array.isArray(queueData) ? queueData : [];
+      setActiveQueue(nextActiveQueue);
 
       const labRes = await fetch('http://localhost:8000/api/doctor/lab-results-queue');
       const labData = await labRes.json();
-      if (Array.isArray(labData)) {
-        setPendingLabQueue(labData);
+      const nextLabQueue = Array.isArray(labData) ? labData : [];
+      setPendingLabQueue(nextLabQueue);
+
+      if (forceSelectFirst) {
+        selectFirstAvailable(nextActiveQueue, nextLabQueue);
+        return;
       }
+
+      setSelectedPatient((prevSelected) => {
+        if (!prevSelected) {
+          if (nextActiveQueue.length > 0) {
+            isLabReturnedRef.current = false;
+            setIsLabReturned(false);
+            setConsultation({
+              symptoms: '',
+              diagnosis: '',
+              notes: '',
+              labOrder: '',
+              labResults: ''
+            });
+            return nextActiveQueue[0];
+          }
+          if (nextLabQueue.length > 0) {
+            const firstLab = nextLabQueue[0];
+            isLabReturnedRef.current = true;
+            setIsLabReturned(true);
+            setConsultation({
+              symptoms: firstLab.symptoms || '',
+              diagnosis: '',
+              notes: '',
+              labOrder: firstLab.test_name || '',
+              labResults: firstLab.lab_results || ''
+            });
+            return firstLab;
+          }
+          return null;
+        }
+
+        if (isLabReturnedRef.current) {
+          const stillInLab = nextLabQueue.some(
+            (p) => p.consultation_id === prevSelected.consultation_id
+          );
+          if (stillInLab) return prevSelected;
+        } else {
+          const stillInQueue = nextActiveQueue.some(
+            (p) => p.appointment_id === prevSelected.appointment_id
+          );
+          if (stillInQueue) return prevSelected;
+        }
+
+        if (nextActiveQueue.length > 0) {
+          isLabReturnedRef.current = false;
+          setIsLabReturned(false);
+          setSelectedDrugs([]);
+          setDrugSearchInput('');
+          setConsultation({
+            symptoms: '',
+            diagnosis: '',
+            notes: '',
+            labOrder: '',
+            labResults: ''
+          });
+          return nextActiveQueue[0];
+        }
+        if (nextLabQueue.length > 0) {
+          const firstLab = nextLabQueue[0];
+          isLabReturnedRef.current = true;
+          setIsLabReturned(true);
+          setSelectedDrugs([]);
+          setDrugSearchInput('');
+          setConsultation({
+            symptoms: firstLab.symptoms || '',
+            diagnosis: '',
+            notes: '',
+            labOrder: firstLab.test_name || '',
+            labResults: firstLab.lab_results || ''
+          });
+          return firstLab;
+        }
+
+        isLabReturnedRef.current = false;
+        setIsLabReturned(false);
+        return null;
+      });
     } catch (err) {
       console.error('Error fetching doctor dashboard data:', err);
     }
@@ -62,31 +187,11 @@ const DoctorDashboard = () => {
   }, []);
 
   const selectPatientFromQueue = (patient) => {
-    setSelectedPatient(patient);
-    setIsLabReturned(false);
-    setSelectedDrugs([]);
-    setDrugSearchInput('');
-    setConsultation({
-      symptoms: '',
-      diagnosis: '',
-      notes: '',
-      labOrder: '',
-      labResults: ''
-    });
+    applySelectedPatient(patient, false);
   };
 
   const selectPatientFromLabQueue = (patient) => {
-    setSelectedPatient(patient);
-    setIsLabReturned(true);
-    setSelectedDrugs([]);
-    setDrugSearchInput('');
-    setConsultation({
-      symptoms: patient.symptoms || '',
-      diagnosis: '',
-      notes: '',
-      labOrder: patient.test_name || '',
-      labResults: patient.lab_results || ''
-    });
+    applySelectedPatient(patient, true);
   };
 
   // Handle Prescription Input Change & Fetch Database Suggestions
@@ -164,11 +269,7 @@ const DoctorDashboard = () => {
 
       if (res.ok) {
         alert(`Lab request submitted for ${selectedPatient.first_name} ${selectedPatient.last_name}! Sent to Laboratory.`);
-        setConsultation({ symptoms: '', diagnosis: '', notes: '', labOrder: '', labResults: '' });
-        setSelectedDrugs([]);
-        setDrugSearchInput('');
-        setSelectedPatient(null);
-        fetchDoctorData(false);
+        await fetchDoctorData(true);
       } else {
         const errorData = await res.json();
         alert(`Failed to send lab request: ${errorData.error}`);
@@ -213,11 +314,7 @@ const DoctorDashboard = () => {
 
       if (res.ok) {
         alert(`Consultation finalized and saved for ${selectedPatient.first_name} ${selectedPatient.last_name}! Sent to Cashier & Pharmacy.`);
-        setConsultation({ symptoms: '', diagnosis: '', notes: '', labOrder: '', labResults: '' });
-        setSelectedDrugs([]);
-        setDrugSearchInput('');
-        setSelectedPatient(null);
-        fetchDoctorData(false);
+        await fetchDoctorData(true);
       } else {
         const errorData = await res.json();
         alert(`Failed to save consultation: ${errorData.error}`);
