@@ -4,23 +4,35 @@ import { Link } from 'react-router-dom';
 import axios from 'axios';
 import './Auth.css';
 
+const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/$/, '');
+
 const Login = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
   const { login } = useContext(AuthContext);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setLoading(true);
     try {
-      const response = await axios.post('http://localhost:8000/api/auth/login', {
+      const response = await axios.post(`${API_BASE_URL}/api/auth/login`, {
         email,
         password
       });
       login(response.data.user, response.data.token);
     } catch (err) {
-      setError(err.response?.data?.message || 'Login failed. Please check credentials.');
+      if (err.response?.data?.message) {
+        setError(err.response.data.message);
+      } else if (err.request) {
+        setError('Unable to reach the server. Please try again in a moment.');
+      } else {
+        setError('Login failed. Please check credentials.');
+      }
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -56,8 +68,8 @@ const Login = () => {
                 required
               />
             </div>
-            <button type="submit" className="auth-button">
-              Sign In to Portal
+            <button type="submit" className="auth-button" disabled={loading}>
+              {loading ? 'Signing In...' : 'Sign In to Portal'}
             </button>
           </form>
           <div className="auth-footer">
