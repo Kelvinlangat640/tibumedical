@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import api from '../services/api';
 import './Dashboard.css';
 
 const PharmacyManagement = () => {
@@ -7,27 +8,19 @@ const PharmacyManagement = () => {
   const [inventory, setInventory] = useState([]);
   const [invoices, setInvoices] = useState([]);
 
-  // New drug form state for inventory
   const [newDrug, setNewDrug] = useState({ name: '', category: '', stock: '', unit_price: '' });
 
   const fetchData = async () => {
     try {
       const [rxRes, invRes, billRes] = await Promise.all([
-        fetch('http://localhost:8000/api/pharmacy/prescriptions'),
-        fetch('http://localhost:8000/api/pharmacy/inventory'),
-        fetch('http://localhost:8000/api/billing/invoices')
+        api.get('/api/pharmacy/prescriptions'),
+        api.get('/api/pharmacy/inventory'),
+        api.get('/api/billing/invoices')
       ]);
 
-      const rxData = await rxRes.json();
-      if (Array.isArray(rxData)) setPrescriptions(rxData);
-
-      const invData = await invRes.json();
-      if (Array.isArray(invData)) setInventory(invData);
-
-      if (billRes.ok) {
-        const billData = await billRes.json();
-        if (Array.isArray(billData)) setInvoices(billData);
-      }
+      if (Array.isArray(rxRes.data)) setPrescriptions(rxRes.data);
+      if (Array.isArray(invRes.data)) setInventory(invRes.data);
+      if (Array.isArray(billRes.data)) setInvoices(billRes.data);
     } catch (err) {
       console.error('Error fetching pharmacy data:', err);
     }
@@ -62,52 +55,29 @@ const PharmacyManagement = () => {
       : null;
 
     try {
-      const res = await fetch(`http://localhost:8000/api/pharmacy/dispense/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          drug_id: matchedDrug ? matchedDrug.id : undefined,
-          quantity: 1
-        })
+      await api.put(`/api/pharmacy/dispense/${id}`, {
+        drug_id: matchedDrug ? matchedDrug.id : undefined,
+        quantity: 1
       });
 
-      const text = await res.text();
-      let data = {};
-      try {
-        data = text ? JSON.parse(text) : {};
-      } catch {
-        data = { error: text || `HTTP ${res.status}` };
-      }
-
-      if (res.ok) {
-        alert(`Prescription ${id} successfully dispensed and inventory updated.`);
-        fetchData();
-      } else {
-        alert(`Failed to dispense: ${data.error || `HTTP ${res.status}`}`);
-      }
+      alert(`Prescription ${id} successfully dispensed and inventory updated.`);
+      fetchData();
     } catch (err) {
-      alert(`Network error: ${err.message}`);
+      const errorMsg = err.response?.data?.error || err.message;
+      alert(`Failed to dispense: ${errorMsg}`);
     }
   };
 
   const handleAddDrug = async (e) => {
     e.preventDefault();
     try {
-      const res = await fetch('http://localhost:8000/api/pharmacy/inventory', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newDrug)
-      });
-      const data = await res.json();
-      if (res.ok) {
-        alert('Drug added to inventory successfully!');
-        setNewDrug({ name: '', category: '', stock: '', unit_price: '' });
-        fetchData();
-      } else {
-        alert(`Failed to add drug: ${data.error}`);
-      }
+      await api.post('/api/pharmacy/inventory', newDrug);
+      alert('Drug added to inventory successfully!');
+      setNewDrug({ name: '', category: '', stock: '', unit_price: '' });
+      fetchData();
     } catch (err) {
-      alert(`Network error: ${err.message}`);
+      const errorMsg = err.response?.data?.error || err.message;
+      alert(`Failed to add drug: ${errorMsg}`);
     }
   };
 
@@ -115,13 +85,13 @@ const PharmacyManagement = () => {
     <div className="hms-dashboard-container">
       <aside className="hms-sidebar">
         <div className="hms-sidebar-title">Pharmacy Portal</div>
-        <button 
+        <button
           className={`hms-nav-item ${activeTab === 'prescriptions' ? 'active' : ''}`}
           onClick={() => setActiveTab('prescriptions')}
         >
           Prescriptions Queue ({prescriptions.filter(p => p.status === 'Pending').length})
         </button>
-        <button 
+        <button
           className={`hms-nav-item ${activeTab === 'inventory' ? 'active' : ''}`}
           onClick={() => setActiveTab('inventory')}
         >
@@ -205,25 +175,24 @@ const PharmacyManagement = () => {
 
         {activeTab === 'inventory' && (
           <div>
-            {/* Add New Drug Form */}
             <div className="hms-card" style={{ marginBottom: '20px' }}>
               <h2 className="hms-card-header">Add New Drug / Update Inventory</h2>
               <form onSubmit={handleAddDrug} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '15px' }}>
                 <div className="hms-form-group" style={{ margin: 0 }}>
                   <label>Drug Name</label>
-                  <input type="text" className="hms-form-control" placeholder="e.g. Paracetamol 500mg" required value={newDrug.name} onChange={(e) => setNewDrug({...newDrug, name: e.target.value})} />
+                  <input type="text" className="hms-form-control" placeholder="e.g. Paracetamol 500mg" required value={newDrug.name} onChange={(e) => setNewDrug({ ...newDrug, name: e.target.value })} />
                 </div>
                 <div className="hms-form-group" style={{ margin: 0 }}>
                   <label>Category</label>
-                  <input type="text" className="hms-form-control" placeholder="e.g. Analgesics" required value={newDrug.category} onChange={(e) => setNewDrug({...newDrug, category: e.target.value})} />
+                  <input type="text" className="hms-form-control" placeholder="e.g. Analgesics" required value={newDrug.category} onChange={(e) => setNewDrug({ ...newDrug, category: e.target.value })} />
                 </div>
                 <div className="hms-form-group" style={{ margin: 0 }}>
                   <label>Initial Stock Level</label>
-                  <input type="number" className="hms-form-control" placeholder="e.g. 200" required value={newDrug.stock} onChange={(e) => setNewDrug({...newDrug, stock: e.target.value})} />
+                  <input type="number" className="hms-form-control" placeholder="e.g. 200" required value={newDrug.stock} onChange={(e) => setNewDrug({ ...newDrug, stock: e.target.value })} />
                 </div>
                 <div className="hms-form-group" style={{ margin: 0 }}>
                   <label>Unit Price (KES)</label>
-                  <input type="number" step="0.01" className="hms-form-control" placeholder="e.g. 15.00" required value={newDrug.unit_price} onChange={(e) => setNewDrug({...newDrug, unit_price: e.target.value})} />
+                  <input type="number" step="0.01" className="hms-form-control" placeholder="e.g. 15.00" required value={newDrug.unit_price} onChange={(e) => setNewDrug({ ...newDrug, unit_price: e.target.value })} />
                 </div>
                 <div style={{ display: 'flex', alignItems: 'flex-end' }}>
                   <button type="submit" className="hms-btn hms-btn-primary" style={{ width: '100%' }}>Save Drug</button>
@@ -231,7 +200,6 @@ const PharmacyManagement = () => {
               </form>
             </div>
 
-            {/* Inventory Table */}
             <div className="hms-card">
               <h2 className="hms-card-header">Pharmaceutical Inventory & Real Pricing</h2>
               <div className="hms-table-responsive">

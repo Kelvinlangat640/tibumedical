@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import api from '../services/api';
 import './Dashboard.css';
 
 const DoctorDashboard = () => {
@@ -16,12 +17,9 @@ const DoctorDashboard = () => {
     labResults: ''
   });
 
-  // Dedicated input state for drug autocomplete searching
   const [drugSearchInput, setDrugSearchInput] = useState('');
-  // Selected drugs list for multi-prescription support
   const [selectedDrugs, setSelectedDrugs] = useState([]);
 
-  // Autocomplete drug search states
   const [drugSuggestions, setDrugSuggestions] = useState([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const searchTimeoutRef = useRef(null);
@@ -81,17 +79,17 @@ const DoctorDashboard = () => {
     }
   };
 
-  // Fetch Consultation Queue and Completed Lab Results Queue
   const fetchDoctorData = async (forceSelectFirst = false) => {
     try {
-      const queueRes = await fetch('http://localhost:8000/api/doctor/queue');
-      const queueData = await queueRes.json();
-      const nextActiveQueue = Array.isArray(queueData) ? queueData : [];
+      const [queueRes, labRes] = await Promise.all([
+        api.get('/api/doctor/queue'),
+        api.get('/api/doctor/lab-results-queue')
+      ]);
+
+      const nextActiveQueue = Array.isArray(queueRes.data) ? queueRes.data : [];
       setActiveQueue(nextActiveQueue);
 
-      const labRes = await fetch('http://localhost:8000/api/doctor/lab-results-queue');
-      const labData = await labRes.json();
-      const nextLabQueue = Array.isArray(labData) ? labData : [];
+      const nextLabQueue = Array.isArray(labRes.data) ? labRes.data : [];
       setPendingLabQueue(nextLabQueue);
 
       if (forceSelectFirst) {
@@ -182,7 +180,7 @@ const DoctorDashboard = () => {
 
   useEffect(() => {
     fetchDoctorData(true);
-    const interval = setInterval(() => fetchDoctorData(false), 4000); // Poll every 4 seconds
+    const interval = setInterval(() => fetchDoctorData(false), 4000);
     return () => clearInterval(interval);
   }, []);
 
@@ -194,7 +192,6 @@ const DoctorDashboard = () => {
     applySelectedPatient(patient, true);
   };
 
-  // Handle Prescription Input Change & Fetch Database Suggestions
   const handleDrugSearchChange = (e) => {
     const value = e.target.value;
     setDrugSearchInput(value);
@@ -207,13 +204,13 @@ const DoctorDashboard = () => {
       return;
     }
 
-    // Debounce database query for suggestions
     searchTimeoutRef.current = setTimeout(async () => {
       try {
-        const res = await fetch(`http://localhost:8000/api/doctor/drugs/search?q=${encodeURIComponent(value)}`);
-        const data = await res.json();
-        if (Array.isArray(data)) {
-          setDrugSuggestions(data);
+        const res = await api.get('/api/doctor/drugs/search', {
+          params: { q: value }
+        });
+        if (Array.isArray(res.data)) {
+          setDrugSuggestions(res.data);
           setShowSuggestions(true);
         }
       } catch (err) {
@@ -223,7 +220,6 @@ const DoctorDashboard = () => {
   };
 
   const handleSelectDrugSuggestion = (drug) => {
-    // Add selected drug to the list
     setSelectedDrugs([
       ...selectedDrugs,
       {
@@ -235,7 +231,6 @@ const DoctorDashboard = () => {
         dosage: 'As directed'
       }
     ]);
-    // Clear input field and suggestions
     setDrugSearchInput('');
     setDrugSuggestions([]);
     setShowSuggestions(false);
@@ -246,7 +241,6 @@ const DoctorDashboard = () => {
     setSelectedDrugs(updated);
   };
 
-  // 1. Submit Lab Request Only
   const handleRequestLabOnly = async () => {
     if (!selectedPatient) return;
     if (!consultation.labOrder || consultation.labOrder.trim() === '') {
@@ -256,32 +250,23 @@ const DoctorDashboard = () => {
 
     setSubmitting(true);
     try {
-      const res = await fetch('http://localhost:8000/api/doctor/request-lab', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          appointment_id: selectedPatient.appointment_id,
-          doctor_id: 1,
-          symptoms: consultation.symptoms || 'Symptoms Recorded',
-          lab_tests: consultation.labOrder
-        })
+      await api.post('/api/doctor/request-lab', {
+        appointment_id: selectedPatient.appointment_id,
+        doctor_id: 1,
+        symptoms: consultation.symptoms || 'Symptoms Recorded',
+        lab_tests: consultation.labOrder
       });
 
-      if (res.ok) {
-        alert(`Lab request submitted for ${selectedPatient.first_name} ${selectedPatient.last_name}! Sent to Laboratory.`);
-        await fetchDoctorData(true);
-      } else {
-        const errorData = await res.json();
-        alert(`Failed to send lab request: ${errorData.error}`);
-      }
+      alert(`Lab request submitted for ${selectedPatient.first_name} ${selectedPatient.last_name}! Sent to Laboratory.`);
+      await fetchDoctorData(true);
     } catch (err) {
-      alert(`Network error: ${err.message}`);
+      const errorMsg = err.response?.data?.error || err.message;
+      alert(`Failed to send lab request: ${errorMsg}`);
     } finally {
       setSubmitting(false);
     }
   };
 
-  // 2. Submit Final Consultation & Prescriptions
   const handleFinalizeConsultation = async (e) => {
     e.preventDefault();
     if (!selectedPatient) return;
@@ -291,36 +276,28 @@ const DoctorDashboard = () => {
       const medicationString = selectedDrugs.map(d => `${d.name} (Dosage: ${d.dosage})`).join(', ');
       const calculatedTotal = Number(totalPrescriptionAmount.toFixed(2));
 
-      const res = await fetch('http://localhost:8000/api/doctor/consultation', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          appointment_id: selectedPatient.appointment_id,
-          consultation_id: selectedPatient.consultation_id || null,
-          patient_id: selectedPatient.patient_id,
-          doctor_id: 1,
-          symptoms: consultation.symptoms || 'General Checkup',
-          diagnosis: consultation.diagnosis,
-          notes: consultation.notes,
-          lab_tests: consultation.labOrder,
-          prescriptions: selectedDrugs.length > 0 ? {
-            medication: medicationString,
-            dosage: 'As directed',
-            instructions: consultation.notes || 'Take after meals'
-          } : null,
-          total_fee: calculatedTotal
-        })
+      await api.post('/api/doctor/consultation', {
+        appointment_id: selectedPatient.appointment_id,
+        consultation_id: selectedPatient.consultation_id || null,
+        patient_id: selectedPatient.patient_id,
+        doctor_id: 1,
+        symptoms: consultation.symptoms || 'General Checkup',
+        diagnosis: consultation.diagnosis,
+        notes: consultation.notes,
+        lab_tests: consultation.labOrder,
+        prescriptions: selectedDrugs.length > 0 ? {
+          medication: medicationString,
+          dosage: 'As directed',
+          instructions: consultation.notes || 'Take after meals'
+        } : null,
+        total_fee: calculatedTotal
       });
 
-      if (res.ok) {
-        alert(`Consultation finalized and saved for ${selectedPatient.first_name} ${selectedPatient.last_name}! Sent to Cashier & Pharmacy.`);
-        await fetchDoctorData(true);
-      } else {
-        const errorData = await res.json();
-        alert(`Failed to save consultation: ${errorData.error}`);
-      }
+      alert(`Consultation finalized and saved for ${selectedPatient.first_name} ${selectedPatient.last_name}! Sent to Cashier & Pharmacy.`);
+      await fetchDoctorData(true);
     } catch (err) {
-      alert(`Network error: ${err.message}`);
+      const errorMsg = err.response?.data?.error || err.message;
+      alert(`Failed to save consultation: ${errorMsg}`);
     } finally {
       setSubmitting(false);
     }
@@ -330,10 +307,10 @@ const DoctorDashboard = () => {
     <div className="hms-dashboard-container">
       <aside className="hms-sidebar">
         <div className="hms-sidebar-title">Doctor Console</div>
-        
+
         <div className="hms-sidebar-section-title">Consultation Queue ({activeQueue.length})</div>
         {activeQueue.map((p) => (
-          <button 
+          <button
             key={p.appointment_id}
             className={`hms-nav-item ${selectedPatient?.appointment_id === p.appointment_id && !isLabReturned ? 'active' : ''}`}
             onClick={() => selectPatientFromQueue(p)}
@@ -352,7 +329,7 @@ const DoctorDashboard = () => {
           Lab Results Ready ({pendingLabQueue.length})
         </div>
         {pendingLabQueue.map((p) => (
-          <button 
+          <button
             key={`lab-${p.consultation_id}`}
             className={`hms-nav-item ${selectedPatient?.consultation_id === p.consultation_id && isLabReturned ? 'active' : ''}`}
             style={{ backgroundColor: isLabReturned && selectedPatient?.consultation_id === p.consultation_id ? '#2c3e50' : '#1e293b' }}
@@ -403,34 +380,34 @@ const DoctorDashboard = () => {
             <div className="hms-card">
               <h2 className="hms-card-header">Clinical Record & Requisitions</h2>
               <form onSubmit={handleFinalizeConsultation}>
-                
+
                 <div className="hms-form-group">
                   <label htmlFor="doc-symp">Signs & Symptoms Presented</label>
-                  <input 
+                  <input
                     id="doc-symp"
                     type="text"
-                    className="hms-form-control" 
+                    className="hms-form-control"
                     placeholder="e.g. Fever, Headache, Joint Pain"
                     value={consultation.symptoms}
-                    onChange={(e) => setConsultation({...consultation, symptoms: e.target.value})}
+                    onChange={(e) => setConsultation({ ...consultation, symptoms: e.target.value })}
                   />
                 </div>
 
                 <div className="hms-form-group" style={{ background: '#f8fafc', padding: '12px', borderRadius: '6px', border: '1px dashed #cbd5e1' }}>
                   <label htmlFor="doc-lab" style={{ fontWeight: 'bold' }}>Lab Investigation Request</label>
-                  <input 
+                  <input
                     id="doc-lab"
-                    type="text" 
-                    className="hms-form-control" 
-                    placeholder="e.g. Full Blood Count, Malaria Antigen Test, Urinalysis" 
+                    type="text"
+                    className="hms-form-control"
+                    placeholder="e.g. Full Blood Count, Malaria Antigen Test, Urinalysis"
                     value={consultation.labOrder}
-                    onChange={(e) => setConsultation({...consultation, labOrder: e.target.value})}
+                    onChange={(e) => setConsultation({ ...consultation, labOrder: e.target.value })}
                   />
 
                   {!isLabReturned && (
-                    <button 
-                      type="button" 
-                      className="hms-btn hms-btn-amber" 
+                    <button
+                      type="button"
+                      className="hms-btn hms-btn-amber"
                       style={{ marginTop: '8px' }}
                       disabled={submitting || !consultation.labOrder}
                       onClick={handleRequestLabOnly}
@@ -442,25 +419,24 @@ const DoctorDashboard = () => {
 
                 <div className="hms-form-group" style={{ marginTop: '15px' }}>
                   <label htmlFor="doc-diag">Diagnosis & Diagnostic Findings</label>
-                  <textarea 
+                  <textarea
                     id="doc-diag"
-                    className="hms-form-control" 
-                    rows="2" 
+                    className="hms-form-control"
+                    rows="2"
                     placeholder="Enter final diagnosis post lab findings..."
                     required={isLabReturned}
                     value={consultation.diagnosis}
-                    onChange={(e) => setConsultation({...consultation, diagnosis: e.target.value})}
+                    onChange={(e) => setConsultation({ ...consultation, diagnosis: e.target.value })}
                   />
                 </div>
 
-                {/* Prescription Search Input with DB Autocomplete & Multi-Drug List */}
                 <div className="hms-form-group" style={{ position: 'relative' }}>
                   <label htmlFor="doc-rx">Prescription & Dosage (Live Database Inventory)</label>
-                  <input 
+                  <input
                     id="doc-rx"
                     type="text"
-                    className="hms-form-control" 
-                    placeholder="Type to search drugs from inventory (e.g. Amoxicillin)..." 
+                    className="hms-form-control"
+                    placeholder="Type to search drugs from inventory (e.g. Amoxicillin)..."
                     value={drugSearchInput}
                     onChange={handleDrugSearchChange}
                     onFocus={() => { if (drugSuggestions.length > 0) setShowSuggestions(true); }}
@@ -484,7 +460,7 @@ const DoctorDashboard = () => {
                       boxShadow: '0 4px 6px rgba(0,0,0,0.1)'
                     }}>
                       {drugSuggestions.map((drug) => (
-                        <li 
+                        <li
                           key={drug.id}
                           onClick={() => handleSelectDrugSuggestion(drug)}
                           style={{
@@ -496,8 +472,8 @@ const DoctorDashboard = () => {
                             justifyContent: 'space-between',
                             alignItems: 'center'
                           }}
-                          onMouseEnter={(e) => e.target.style.background = '#f8fafc'}
-                          onMouseLeave={(e) => e.target.style.background = '#fff'}
+                          onMouseEnter={(e) => { e.currentTarget.style.background = '#f8fafc'; }}
+                          onMouseLeave={(e) => { e.currentTarget.style.background = '#fff'; }}
                         >
                           <span><strong>{drug.name}</strong> ({drug.category})</span>
                           <span style={{ color: drug.stock > 10 ? '#059669' : '#dc2626', fontWeight: 'bold' }}>
@@ -508,7 +484,6 @@ const DoctorDashboard = () => {
                     </ul>
                   )}
 
-                  {/* Selected Drugs Display List Below Input */}
                   {selectedDrugs.length > 0 && (
                     <div style={{ marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                       {selectedDrugs.map((drug, index) => (
@@ -525,8 +500,8 @@ const DoctorDashboard = () => {
                           <div>
                             <strong>{drug.name}</strong> <span style={{ color: '#047857' }}>(Stock: {drug.stock} | KES {drug.unit_price})</span>
                           </div>
-                          <button 
-                            type="button" 
+                          <button
+                            type="button"
                             onClick={() => handleRemoveDrug(index)}
                             style={{
                               background: '#ef4444',
@@ -548,13 +523,13 @@ const DoctorDashboard = () => {
 
                 <div className="hms-form-group">
                   <label htmlFor="doc-notes">Additional Notes</label>
-                  <input 
+                  <input
                     id="doc-notes"
-                    type="text" 
-                    className="hms-form-control" 
-                    placeholder="e.g. Bed rest and adequate fluids recommended" 
+                    type="text"
+                    className="hms-form-control"
+                    placeholder="e.g. Bed rest and adequate fluids recommended"
                     value={consultation.notes}
-                    onChange={(e) => setConsultation({...consultation, notes: e.target.value})}
+                    onChange={(e) => setConsultation({ ...consultation, notes: e.target.value })}
                   />
                 </div>
 

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import api from '../services/api';
 import './Dashboard.css';
 
 const formatDateForInput = (dobValue) => {
@@ -31,13 +32,12 @@ const ReceptionistDashboard = () => {
   const [showSuggestions, setShowSuggestions] = useState(false);
   const searchTimeoutRef = useRef(null);
 
-  // Fetch Directory from API (Port 8000)
+  // Fetch Directory from API
   const fetchPatients = async () => {
     try {
-      const res = await fetch('http://localhost:8000/api/reception/patients');
-      const data = await res.json();
-      if (Array.isArray(data)) {
-        setPatients(data);
+      const res = await api.get('/api/reception/patients');
+      if (Array.isArray(res.data)) {
+        setPatients(res.data);
       }
     } catch (err) {
       console.error('Failed to load patient directory:', err);
@@ -81,12 +81,11 @@ const ReceptionistDashboard = () => {
 
     searchTimeoutRef.current = setTimeout(async () => {
       try {
-        const res = await fetch(
-          `http://localhost:8000/api/reception/patients/search?phone=${encodeURIComponent(trimmed)}`
-        );
-        const data = await res.json();
-        if (Array.isArray(data)) {
-          setPhoneSuggestions(data);
+        const res = await api.get('/api/reception/patients/search', {
+          params: { phone: trimmed }
+        });
+        if (Array.isArray(res.data)) {
+          setPhoneSuggestions(res.data);
           setShowSuggestions(true);
         }
       } catch (err) {
@@ -118,26 +117,18 @@ const ReceptionistDashboard = () => {
         ...(selectedPatientId ? { patient_id: selectedPatientId } : {})
       };
 
-      const res = await fetch('http://localhost:8000/api/reception/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
+      await api.post('/api/reception/register', payload);
 
-      const data = await res.json();
-      if (res.ok) {
-        const label = selectedPatientId
-          ? `Returning patient ${formData.first_name} ${formData.last_name} queued for Triage!`
-          : `Patient ${formData.first_name} ${formData.last_name} registered and sent to Triage!`;
-        alert(label);
-        resetIntakeForm();
-        fetchPatients();
-        setActiveTab('queue');
-      } else {
-        alert(`Error: ${data.error}`);
-      }
+      const label = selectedPatientId
+        ? `Returning patient ${formData.first_name} ${formData.last_name} queued for Triage!`
+        : `Patient ${formData.first_name} ${formData.last_name} registered and sent to Triage!`;
+      alert(label);
+      resetIntakeForm();
+      fetchPatients();
+      setActiveTab('queue');
     } catch (err) {
-      alert(`Network Error: ${err.message}`);
+      const errorMsg = err.response?.data?.error || err.message;
+      alert(`Error: ${errorMsg}`);
     } finally {
       setLoading(false);
     }

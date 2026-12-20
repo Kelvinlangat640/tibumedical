@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import api from '../services/api';
 import './Dashboard.css';
 
 const NurseDashboard = () => {
@@ -7,11 +8,10 @@ const NurseDashboard = () => {
   const [vitals, setVitals] = useState({ bp: '', temp: '', pulse: '', weight: '', triageLevel: 'Normal' });
   const [submitting, setSubmitting] = useState(false);
 
-  // Fetch pending queue from backend API (Port 8000)
   const fetchTriageQueue = async () => {
     try {
-      const res = await fetch('http://localhost:8000/api/nurse/queue');
-      const data = await res.json();
+      const res = await api.get('/api/nurse/queue');
+      const data = res.data;
       if (Array.isArray(data)) {
         setPatientsToTriage(data);
         if (data.length > 0 && !selectedPatient) {
@@ -27,7 +27,7 @@ const NurseDashboard = () => {
 
   useEffect(() => {
     fetchTriageQueue();
-    const interval = setInterval(fetchTriageQueue, 5000); // refresh queue every 5 seconds
+    const interval = setInterval(fetchTriageQueue, 5000);
     return () => clearInterval(interval);
   }, []);
 
@@ -37,32 +37,24 @@ const NurseDashboard = () => {
 
     setSubmitting(true);
     try {
-      const res = await fetch('http://localhost:8000/api/nurse/vitals', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          appointment_id: selectedPatient.appointment_id,
-          patient_id: selectedPatient.patient_id,
-          nurse_id: 1,
-          bp: vitals.bp,
-          temperature: vitals.temp,
-          pulse: vitals.pulse,
-          weight: vitals.weight,
-          urgency_level: vitals.triageLevel
-        })
+      await api.post('/api/nurse/vitals', {
+        appointment_id: selectedPatient.appointment_id,
+        patient_id: selectedPatient.patient_id,
+        nurse_id: 1,
+        bp: vitals.bp,
+        temperature: vitals.temp,
+        pulse: vitals.pulse,
+        weight: vitals.weight,
+        urgency_level: vitals.triageLevel
       });
 
-      if (res.ok) {
-        alert(`Vitals recorded for ${selectedPatient.first_name} ${selectedPatient.last_name}. Routed to Doctor!`);
-        setVitals({ bp: '', temp: '', pulse: '', weight: '', triageLevel: 'Normal' });
-        setSelectedPatient(null);
-        fetchTriageQueue();
-      } else {
-        const errorData = await res.json();
-        alert(`Failed to save vitals: ${errorData.error}`);
-      }
+      alert(`Vitals recorded for ${selectedPatient.first_name} ${selectedPatient.last_name}. Routed to Doctor!`);
+      setVitals({ bp: '', temp: '', pulse: '', weight: '', triageLevel: 'Normal' });
+      setSelectedPatient(null);
+      fetchTriageQueue();
     } catch (err) {
-      alert(`Network error: ${err.message}`);
+      const errorMsg = err.response?.data?.error || err.message;
+      alert(`Failed to save vitals: ${errorMsg}`);
     } finally {
       setSubmitting(false);
     }
@@ -74,7 +66,7 @@ const NurseDashboard = () => {
         <div className="hms-sidebar-title">Nurse Portal</div>
         <div className="hms-sidebar-section-title">Pending Triage ({patientsToTriage.length})</div>
         {patientsToTriage.map(p => (
-          <button 
+          <button
             key={p.appointment_id}
             className={`hms-nav-item ${selectedPatient?.appointment_id === p.appointment_id ? 'active' : ''}`}
             onClick={() => setSelectedPatient(p)}
@@ -103,63 +95,63 @@ const NurseDashboard = () => {
               <div className="nurse-vitals-grid">
                 <div className="hms-form-group">
                   <label htmlFor="v-bp">Blood Pressure (mmHg)</label>
-                  <input 
+                  <input
                     id="v-bp"
-                    type="text" 
-                    className="hms-form-control" 
-                    placeholder="e.g. 120/80" 
-                    required 
-                    value={vitals.bp} 
-                    onChange={e => setVitals({...vitals, bp: e.target.value})}
+                    type="text"
+                    className="hms-form-control"
+                    placeholder="e.g. 120/80"
+                    required
+                    value={vitals.bp}
+                    onChange={e => setVitals({ ...vitals, bp: e.target.value })}
                   />
                 </div>
                 <div className="hms-form-group">
                   <label htmlFor="v-temp">Temperature (°C)</label>
-                  <input 
+                  <input
                     id="v-temp"
-                    type="number" 
+                    type="number"
                     step="0.1"
-                    className="hms-form-control" 
-                    placeholder="e.g. 36.8" 
-                    required 
-                    value={vitals.temp} 
-                    onChange={e => setVitals({...vitals, temp: e.target.value})}
+                    className="hms-form-control"
+                    placeholder="e.g. 36.8"
+                    required
+                    value={vitals.temp}
+                    onChange={e => setVitals({ ...vitals, temp: e.target.value })}
                   />
                 </div>
                 <div className="hms-form-group">
                   <label htmlFor="v-pulse">Pulse Rate (bpm)</label>
-                  <input 
+                  <input
                     id="v-pulse"
-                    type="number" 
-                    className="hms-form-control" 
-                    placeholder="e.g. 72" 
-                    required 
-                    value={vitals.pulse} 
-                    onChange={e => setVitals({...vitals, pulse: e.target.value})}
+                    type="number"
+                    className="hms-form-control"
+                    placeholder="e.g. 72"
+                    required
+                    value={vitals.pulse}
+                    onChange={e => setVitals({ ...vitals, pulse: e.target.value })}
                   />
                 </div>
                 <div className="hms-form-group">
                   <label htmlFor="v-weight">Weight (kg)</label>
-                  <input 
+                  <input
                     id="v-weight"
-                    type="number" 
+                    type="number"
                     step="0.1"
-                    className="hms-form-control" 
-                    placeholder="e.g. 70" 
-                    required 
-                    value={vitals.weight} 
-                    onChange={e => setVitals({...vitals, weight: e.target.value})}
+                    className="hms-form-control"
+                    placeholder="e.g. 70"
+                    required
+                    value={vitals.weight}
+                    onChange={e => setVitals({ ...vitals, weight: e.target.value })}
                   />
                 </div>
               </div>
 
               <div className="hms-form-group">
                 <label htmlFor="v-triage">Triage Urgency Rating</label>
-                <select 
+                <select
                   id="v-triage"
                   className="hms-form-control"
                   value={vitals.triageLevel}
-                  onChange={e => setVitals({...vitals, triageLevel: e.target.value})}
+                  onChange={e => setVitals({ ...vitals, triageLevel: e.target.value })}
                 >
                   <option value="Normal">Normal (Standard Routine Queue)</option>
                   <option value="Urgent">Urgent (Priority Assessment Required)</option>

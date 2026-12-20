@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import api from '../services/api';
 import './Dashboard.css';
 
 const CashierAccountant = () => {
@@ -8,13 +9,11 @@ const CashierAccountant = () => {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
-  // Fetch Invoices from Backend API
   const fetchInvoices = async () => {
     try {
-      const res = await fetch('http://localhost:8000/api/billing/invoices');
-      if (res.ok) {
-        const data = await res.json();
-        setBills(data);
+      const res = await api.get('/api/billing/invoices');
+      if (Array.isArray(res.data)) {
+        setBills(res.data);
       }
     } catch (err) {
       console.error('Error fetching invoices:', err);
@@ -25,36 +24,27 @@ const CashierAccountant = () => {
 
   useEffect(() => {
     fetchInvoices();
-    const interval = setInterval(fetchInvoices, 4000); // Auto-refresh every 4s
+    const interval = setInterval(fetchInvoices, 4000);
     return () => clearInterval(interval);
   }, []);
 
-  // Process Payment Request
   const handleProcessPayment = async (e) => {
     e.preventDefault();
     if (!selectedBill) return;
 
     setSubmitting(true);
     try {
-      const res = await fetch(`http://localhost:8000/api/billing/pay/${selectedBill.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          cashier_id: 1, // Default Cashier User ID
-          payment_method: paymentMethod
-        })
+      await api.put(`/api/billing/pay/${selectedBill.id}`, {
+        cashier_id: 1,
+        payment_method: paymentMethod
       });
 
-      if (res.ok) {
-        alert(`Payment of KES ${selectedBill.amount} for ${selectedBill.first_name} ${selectedBill.last_name} processed via ${paymentMethod}.`);
-        setSelectedBill(null);
-        fetchInvoices();
-      } else {
-        const errorData = await res.json();
-        alert(`Failed to process payment: ${errorData.error}`);
-      }
+      alert(`Payment of KES ${selectedBill.amount} for ${selectedBill.first_name} ${selectedBill.last_name} processed via ${paymentMethod}.`);
+      setSelectedBill(null);
+      fetchInvoices();
     } catch (err) {
-      alert(`Network error: ${err.message}`);
+      const errorMsg = err.response?.data?.error || err.message;
+      alert(`Failed to process payment: ${errorMsg}`);
     } finally {
       setSubmitting(false);
     }
@@ -67,9 +57,9 @@ const CashierAccountant = () => {
       <aside className="hms-sidebar">
         <div className="hms-sidebar-title">Billing Portal</div>
         <div className="hms-sidebar-section-title">Pending Invoices ({pendingBills.length})</div>
-        
+
         {pendingBills.map(b => (
-          <button 
+          <button
             key={b.id}
             className={`hms-nav-item ${selectedBill?.id === b.id ? 'active' : ''}`}
             onClick={() => setSelectedBill(b)}
@@ -109,7 +99,7 @@ const CashierAccountant = () => {
               <form onSubmit={handleProcessPayment}>
                 <div className="hms-form-group">
                   <label htmlFor="pay-method">Payment Gateway / Method</label>
-                  <select 
+                  <select
                     id="pay-method"
                     className="hms-form-control"
                     value={paymentMethod}

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import api from '../services/api';
 import './Dashboard.css';
 
 const LabTechDashboard = () => {
@@ -7,11 +8,10 @@ const LabTechDashboard = () => {
   const [testResult, setTestResult] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  // Fetch pending lab requests from Backend Server API (/api/labtech/tests)
   const fetchLabOrders = async () => {
     try {
-      const res = await fetch('http://localhost:8000/api/labtech/tests');
-      const data = await res.json();
+      const res = await api.get('/api/labtech/tests');
+      const data = res.data;
       if (Array.isArray(data)) {
         setLabOrders(data);
       }
@@ -22,7 +22,7 @@ const LabTechDashboard = () => {
 
   useEffect(() => {
     fetchLabOrders();
-    const interval = setInterval(fetchLabOrders, 3000); // Poll lab requests every 3 seconds
+    const interval = setInterval(fetchLabOrders, 3000);
     return () => clearInterval(interval);
   }, []);
 
@@ -32,26 +32,18 @@ const LabTechDashboard = () => {
 
     setSubmitting(true);
     try {
-      const res = await fetch(`http://localhost:8000/api/labtech/results/${activeTest.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          results: testResult,
-          lab_tech_id: 1
-        })
+      await api.put(`/api/labtech/results/${activeTest.id}`, {
+        results: testResult,
+        lab_tech_id: 1
       });
 
-      if (res.ok) {
-        alert(`Laboratory test results for ${activeTest.first_name} ${activeTest.last_name} submitted successfully! Returned to Doctor queue.`);
-        setActiveTest(null);
-        setTestResult('');
-        fetchLabOrders();
-      } else {
-        const errData = await res.json();
-        alert(`Failed to save results: ${errData.error}`);
-      }
+      alert(`Laboratory test results for ${activeTest.first_name} ${activeTest.last_name} submitted successfully! Returned to Doctor queue.`);
+      setActiveTest(null);
+      setTestResult('');
+      fetchLabOrders();
     } catch (err) {
-      alert(`Network error: ${err.message}`);
+      const errMsg = err.response?.data?.error || err.message;
+      alert(`Failed to save results: ${errMsg}`);
     } finally {
       setSubmitting(false);
     }
@@ -63,7 +55,7 @@ const LabTechDashboard = () => {
         <div className="hms-sidebar-title">Laboratory Portal</div>
         <div className="hms-sidebar-section-title">Test Requests ({labOrders.length})</div>
         {labOrders.map(order => (
-          <button 
+          <button
             key={order.id}
             className={`hms-nav-item ${activeTest?.id === order.id ? 'active' : ''}`}
             onClick={() => { setActiveTest(order); setTestResult(order.results || ''); }}
@@ -86,7 +78,7 @@ const LabTechDashboard = () => {
         {activeTest ? (
           <div className="hms-card lab-process-card">
             <h2 className="hms-card-header">Test Order Processing: {activeTest.test_name}</h2>
-            
+
             <div className="lab-patient-meta">
               <p><strong>Patient Name:</strong> {activeTest.first_name} {activeTest.last_name}</p>
               <p><strong>Patient ID:</strong> #P-{activeTest.patient_id}</p>
@@ -96,10 +88,10 @@ const LabTechDashboard = () => {
             <form onSubmit={handleResultSubmit}>
               <div className="hms-form-group">
                 <label htmlFor="lab-results">Lab Metrics & Diagnostic Report</label>
-                <textarea 
+                <textarea
                   id="lab-results"
-                  className="hms-form-control" 
-                  rows="6" 
+                  className="hms-form-control"
+                  rows="6"
                   required
                   placeholder="Enter lab values, observations, and findings..."
                   value={testResult}
@@ -111,8 +103,8 @@ const LabTechDashboard = () => {
                 <button type="submit" className="hms-btn hms-btn-teal" disabled={submitting}>
                   {submitting ? 'Submitting...' : 'Submit Final Test Results'}
                 </button>
-                <button 
-                  type="button" 
+                <button
+                  type="button"
                   className="hms-btn hms-btn-amber"
                   onClick={() => alert('Sample flagged for re-collection')}
                 >
@@ -149,8 +141,8 @@ const LabTechDashboard = () => {
                         </span>
                       </td>
                       <td>
-                        <button 
-                          className="hms-btn hms-btn-primary" 
+                        <button
+                          className="hms-btn hms-btn-primary"
                           onClick={() => { setActiveTest(order); setTestResult(order.results || ''); }}
                         >
                           Process
