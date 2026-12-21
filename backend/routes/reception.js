@@ -106,25 +106,24 @@ router.post('/register', async (req, res) => {
 router.get('/patients', async (req, res) => {
   try {
     const [rows] = await db.query(`
-      SELECT 
-        p.id, 
-        p.first_name, 
-        p.last_name, 
-        p.dob, 
-        p.gender, 
-        p.phone, 
+      SELECT
+        p.id,
+        p.first_name,
+        p.last_name,
+        p.dob,
+        p.gender,
+        p.phone,
         p.address,
-        a.id AS appointment_id, 
+        a.id AS appointment_id,
         COALESCE(a.triage_status, 'Waiting Triage') AS triage_status,
         a.status AS appointment_status
-      FROM patients p 
-      LEFT JOIN appointments a ON a.id = (
-        SELECT id
+      FROM patients p
+      LEFT JOIN (
+        SELECT patient_id, MAX(id) AS latest_appt_id
         FROM appointments
-        WHERE patient_id = p.id
-        ORDER BY id DESC
-        LIMIT 1
-      )
+        GROUP BY patient_id
+      ) latest ON latest.patient_id = p.id
+      LEFT JOIN appointments a ON a.id = latest.latest_appt_id
       ORDER BY p.id DESC
     `);
     res.json(rows);
