@@ -202,7 +202,7 @@ const ReceptionistDashboard = () => {
                   type="text" 
                   autoComplete="off"
                   className="hms-form-control" 
-                  placeholder="Type phone number to find returning patient (e.g. 07XXXXXXXX)"
+                  placeholder="Type phone number"
                   required 
                   value={formData.phone}
                   onChange={handlePhoneChange}
